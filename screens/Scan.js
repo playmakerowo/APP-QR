@@ -1,19 +1,19 @@
 import React, { useState, useEffect } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View, Button, Linking } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View, Linking } from 'react-native';
 import { CameraView, Camera } from 'expo-camera';
 import Boton from '../components/boton';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from "expo-image-picker";
 import validUrl from 'valid-url';
-import { useColorScheme } from 'react-native';
-import { lightTheme, darkTheme } from '../theme';
+import { useTheme } from '../ThemeContext';
 import * as Clipboard from 'expo-clipboard';
+import { HISTORY_KEY_PREFIX } from '../storageKeys';
+import { isWifiPayload } from '../utils/wifi';
 import { ToastAndroid, Platform } from 'react-native';
 
 
 export default function App() {
-    const colorScheme = useColorScheme();
-    const theme = colorScheme === 'dark' ? darkTheme : lightTheme;
+    const { theme } = useTheme();
 
     const [hasPermission, setHasPermission] = useState(null);
     const [scanned, setScanned] = useState(true);
@@ -40,7 +40,7 @@ export default function App() {
         setScanned(true);
         setFirstTime(false);
         setScannedData({ type, data });
-        const key = `QR-APP-${data}`;
+        const key = `${HISTORY_KEY_PREFIX}${data}`;
         try {
             const currentDate = new Date();
             await AsyncStorage.setItem(key, JSON.stringify({ data, date: currentDate }));
@@ -49,7 +49,7 @@ export default function App() {
         }
     };
 
-    const isUrl = (url) => validUrl.isUri(url);
+    const isUrl = (url) => !isWifiPayload(url) && validUrl.isUri(url);
 
     const handleLinkPress = (url) => {
         if (isUrl(url)) Linking.openURL(url);
@@ -81,7 +81,7 @@ export default function App() {
                 setFirstTime(false);
                 setScannedData({ type: scannedResults[0].type, data: dataNeeded });
 
-                const key = `QR-APP-${dataNeeded}`;
+                const key = `${HISTORY_KEY_PREFIX}${dataNeeded}`;
                 const currentDate = new Date();
                 await AsyncStorage.setItem(key, JSON.stringify({ data: dataNeeded, date: currentDate }));
 
@@ -95,7 +95,7 @@ export default function App() {
     const renderCamera = () => {
         if (!scanned) {
             return (
-                <View style={styles.cameraContainer}>
+                <View style={[styles.cameraContainer, { borderColor: theme.accent, backgroundColor: theme.surfaceAlt }]}>
                     <CameraView
                         onBarcodeScanned={scanned ? undefined : handleBarCodeScanned}
                         barcodeScannerSettings={{ barcodeTypes: ['qr', 'pdf417'] }}
@@ -106,24 +106,34 @@ export default function App() {
         } else {
             return (
                 <>
-                    <Text style={[styles.title, { color: theme.text }]}>Welcome to the Scanner App!</Text>
-                    <Text style={[styles.paragraph, { color: theme.subtext }]}>Scan a QR code to start.</Text>
-                    <View style={[styles.scanTextContainer, { backgroundColor: theme.card }]}>
-                        <Text style={[styles.title, { color: theme.text }]}>
+                    <Text style={[styles.title, { color: theme.text }]} accessibilityRole="header">Welcome to the Scanner App!</Text>
+                    <Text style={[styles.paragraph, styles.intro, { color: theme.subtext }]}>Scan a QR code to start.</Text>
+                    <View style={[styles.scanTextContainer, { backgroundColor: theme.card, borderColor: theme.border, shadowColor: theme.shadow }]}>
+                        <Text style={[styles.cardTitle, { color: theme.text }]}>
                             {firstTime ? 'Welcome!' : 'Code has been scanned!'}
                         </Text>
                         <Text style={[styles.paragraph, { color: theme.subtext }]}>
                             {firstTime ? 'Press one button below to start scanning' : 'Data scanned: '}
                         </Text>
                         {isUrl(scannedData.data) ? (
-                            <TouchableOpacity onPress={() => handleLinkPress(scannedData.data)}>
-                                <Text style={[styles.link, { color: '#4A90D9' }]}>
+                            <TouchableOpacity
+                                style={[styles.dataBox, { backgroundColor: theme.surfaceAlt }]}
+                                onPress={() => handleLinkPress(scannedData.data)}
+                                accessibilityRole="link"
+                            >
+                                <Text style={[styles.link, { color: theme.link }]}>
                                     {scannedData.data}
                                 </Text>
                             </TouchableOpacity>
                         ) : (
-                            <TouchableOpacity onPress={() => copyToClipboard(scannedData.data)}>
-                                <Text style={{ color: theme.text }}>{scannedData.data}</Text>
+                            <TouchableOpacity
+                                style={scannedData.data ? [styles.dataBox, { backgroundColor: theme.surfaceAlt }] : null}
+                                onPress={() => copyToClipboard(scannedData.data)}
+                                accessible={Boolean(scannedData.data)}
+                                accessibilityRole="button"
+                                accessibilityHint="Copies the scanned text"
+                            >
+                                <Text style={[styles.dataText, { color: theme.text }]}>{scannedData.data}</Text>
                             </TouchableOpacity>
                         )}
                     </View>
@@ -138,8 +148,8 @@ export default function App() {
         return (
             <View style={[styles.container, { backgroundColor: theme.background }]}>
                 <Text style={[styles.text, { color: theme.text }]}>Camera permission not granted</Text>
-                <Button
-                    title="Grant Camera Permission"
+                <Boton
+                    text="Grant Camera Permission"
                     onPress={async () => {
                         const { status } = await Camera.requestCameraPermissionsAsync();
                         setHasPermission(status === 'granted');
@@ -153,19 +163,23 @@ export default function App() {
         <View style={[styles.container, { backgroundColor: theme.background }]}>
             {renderCamera()}
             {scanned && <Boton onPress={() => setScanned(false)} disabled={scanned} text='Open camera for a new scan' />}
-            {!scanned && <Boton onPress={() => setScanned(true)} disabled={scanned} text='Close cam' />}
-            {scanned && <Button onPress={pickImage} title='Select a code from gallery' />}
+            {!scanned && <Boton onPress={() => setScanned(true)} disabled={scanned} text='Close cam' variant='secondary' />}
+            {scanned && <Boton onPress={pickImage} text='Select a code from gallery' variant='secondary' />}
         </View>
     );
 }
 
 const styles = StyleSheet.create({
-    container: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#ECECEC' },
-    title: { fontSize: 25, fontWeight: 'bold', marginBottom: 20, textAlign: 'center' },
-    paragraph: { fontSize: 16, marginBottom: 40, textAlign: 'center' },
-    cameraContainer: { marginTop: '20%', width: '100%', aspectRatio: 0.7, overflow: 'hidden', marginBottom: 20 },
-    scanTextContainer: { width: '80%', aspectRatio: 1, overflow: 'hidden', borderRadius: 10, marginBottom: 40, alignItems: 'center', justifyContent: 'center' },
+    container: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+    title: { fontSize: 26, fontWeight: '800', marginBottom: 8, paddingHorizontal: 24, textAlign: 'center' },
+    intro: { paddingHorizontal: 24 },
+    paragraph: { fontSize: 16, lineHeight: 22, marginBottom: 24, textAlign: 'center' },
+    cameraContainer: { marginTop: '20%', width: '92%', aspectRatio: 0.7, overflow: 'hidden', marginBottom: 14, borderWidth: 2, borderRadius: 24 },
+    scanTextContainer: { width: '86%', minHeight: 230, maxHeight: 320, overflow: 'hidden', borderRadius: 20, borderWidth: 1, padding: 20, marginBottom: 24, alignItems: 'center', justifyContent: 'center', elevation: 3, shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.12, shadowRadius: 12 },
+    cardTitle: { fontSize: 22, fontWeight: '700', marginBottom: 12, textAlign: 'center' },
+    dataBox: { alignSelf: 'stretch', minHeight: 48, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, justifyContent: 'center' },
+    dataText: { fontSize: 16, textAlign: 'center' },
     camera: { flex: 1 },
-    text: { marginBottom: 20 },
-    link: { color: 'blue', textDecorationLine: 'underline' },
+    text: { fontSize: 16, marginBottom: 16, paddingHorizontal: 24, textAlign: 'center' },
+    link: { fontSize: 16, textAlign: 'center', textDecorationLine: 'underline' },
 });

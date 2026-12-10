@@ -1,12 +1,10 @@
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, KeyboardAvoidingView, Platform } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 import React, { useState } from 'react';
-import { useColorScheme } from 'react-native';
-import { lightTheme, darkTheme } from '../theme';
+import { useTheme } from '../ThemeContext';
 
 export default function QRCodeGenerator() {
-    const colorScheme = useColorScheme();
-    const theme = colorScheme === 'dark' ? darkTheme : lightTheme;
+    const { theme } = useTheme();
 
     const [qrValue, setQRValue] = useState('');
     const [isActive, setIsActive] = useState(false);
@@ -33,32 +31,46 @@ export default function QRCodeGenerator() {
             keyboardVerticalOffset={80}
         >
             <View style={[styles.container, { backgroundColor: theme.background }]}>
-                <View style={[styles.wrapper, { backgroundColor: theme.card }]}>
-                    <Text style={[styles.title, { color: theme.text }]}>QR Maker</Text>
+                <View style={[styles.wrapper, { backgroundColor: theme.card, borderColor: theme.border, shadowColor: theme.shadow }]}>
+                    <Text style={[styles.title, { color: theme.text }]} accessibilityRole="header">QR Maker</Text>
                     <View style={styles.qrCode}>
                         {tempInputValue && (
-                            <QRCode
-                                value={tempInputValue}
-                                size={230}
-                                color={theme.text}
-                                backgroundColor={theme.card}
-                            />
+                            <View
+                                style={[styles.qrFrame, { backgroundColor: theme.qrBackground, borderColor: theme.accent }]}
+                                accessible
+                                accessibilityRole="image"
+                                accessibilityLabel="Generated QR code"
+                            >
+                                <QRCode
+                                    value={tempInputValue}
+                                    size={220}
+                                    color={theme.qrForeground}
+                                    backgroundColor={theme.qrBackground}
+                                />
+                            </View>
                         )}
                     </View>
                     <View style={styles.inputButtonContainer}>
                         <TextInput
                             style={[styles.input, {
-                                borderColor: theme.border,
+                                borderColor: theme.inputBorder,
                                 color: theme.text,
-                                backgroundColor: theme.card
+                                backgroundColor: theme.surfaceAlt
                             }]}
                             placeholder="Enter text or URL"
                             placeholderTextColor={theme.subtext}
+                            selectionColor={theme.accent}
+                            accessibilityLabel="Enter text or URL"
                             value={qrValue}
                             onChangeText={handleInputChange}
                         />
-                        <TouchableOpacity style={[styles.button, { backgroundColor: theme.button }]} onPress={handleButtonPress}>
-                            <Text style={styles.buttonText}>Generate</Text>
+                        <TouchableOpacity
+                            style={[styles.button, { backgroundColor: theme.primary }]}
+                            onPress={handleButtonPress}
+                            activeOpacity={0.8}
+                            accessibilityRole="button"
+                        >
+                            <Text style={[styles.buttonText, { color: theme.onPrimary }]}>Generate</Text>
                         </TouchableOpacity>
                     </View>
                 </View>
@@ -72,72 +84,60 @@ const styles = StyleSheet.create({
         flex: 1,
         justifyContent: 'center',
         alignItems: 'center',
-        backgroundColor: '#eee',
         paddingHorizontal: '5%',
         width: '100%',
     },
     inputButtonContainer: {
         flexDirection: 'row',
-        alignItems: 'center',
+        alignItems: 'stretch',
+        gap: 8,
     },
     wrapper: {
-        backgroundColor: '#fff',
-        borderRadius: 7,
-        padding: 20,
-        shadowColor: 'rgba(0, 0, 0, 0.1)',
-        shadowOffset: { width: 0, height: 10 },
-        shadowOpacity: 1,
-        shadowRadius: 30,
+        borderRadius: 20,
+        borderWidth: 1,
+        padding: 16,
+        elevation: 3,
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.12,
+        shadowRadius: 20,
         width: '100%',
         justifyContent: 'center',
     },
     title: {
-        fontSize: 35,
-        fontWeight: '500',
-        marginBottom: 10,
+        fontSize: 30,
+        fontWeight: '800',
+        marginBottom: 12,
         textAlign: 'center',
     },
-    description: {
-        color: '#575757',
-        fontSize: 16,
-        marginBottom: 20,
-    },
     input: {
-        fontSize: 15,
-        padding: 10,
+        flex: 1,
+        minHeight: 50,
+        fontSize: 16,
+        paddingHorizontal: 12,
+        paddingVertical: 10,
         borderWidth: 1,
-        borderColor: '#999',
-        borderRadius: 5,
-        marginBottom: 10,
-        maxWidth: '60%',
-        minWidth: '60%',
+        borderRadius: 14,
     },
     button: {
-        backgroundColor: '#3498DB',
-        padding: 11,
+        minHeight: 50,
+        paddingHorizontal: 18,
         alignItems: 'center',
-        borderRadius: 5,
-        marginBottom: 10,
-        marginLeft: 5,
-        borderWidth: 1,
-        maxWidth: '40%',
-        minWidth: '40%',
+        justifyContent: 'center',
+        borderRadius: 14,
     },
     buttonText: {
-        color: '#fff',
         fontSize: 15,
+        fontWeight: '700',
     },
     qrCode: {
         alignItems: 'center',
-        textAlign: 'center',
         justifyContent: 'center',
-        minHeight: '50%',
+        minHeight: 260,
+        marginBottom: 12,
     },
-    buttonSecundary: {
-        margin: 25,
-        backgroundColor: 'purple',
-        borderRadius: 5,
-        padding: 5,
-        alignItems: 'center',
-    }
+    qrFrame: {
+        padding: 12,
+        borderWidth: 2,
+        borderRadius: 16,
+    },
 });

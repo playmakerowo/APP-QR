@@ -1,8 +1,12 @@
 import React from 'react';
-import { TouchableOpacity, Text, StyleSheet, Alert  } from 'react-native';
+import { TouchableOpacity, Text, StyleSheet, Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useTheme } from '../ThemeContext';
 
 const ClearStorageButton = ({ clearAsyncStorage }) => {
+  const { theme } = useTheme();
+
   const handleClearStorage = () => {
     Alert.alert(
         'Confirmation',
@@ -24,27 +28,33 @@ const ClearStorageButton = ({ clearAsyncStorage }) => {
 
   return (
     <TouchableOpacity
-      style={styles.button}
+      style={[styles.button, { backgroundColor: theme.danger }]}
       onPress={handleClearStorage}
+      activeOpacity={0.8}
+      accessibilityRole="button"
     >
-      <Text style={styles.buttonText}>Clear history</Text>
+      <MaterialCommunityIcons name="trash-can-outline" size={20} color={theme.onDanger} />
+      <Text style={[styles.buttonText, { color: theme.onDanger }]}>Clear history</Text>
     </TouchableOpacity>
   );
 };
 
 const styles = StyleSheet.create({
   button: {
-    backgroundColor: '#f44336',
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-    borderRadius: 5,
+    flexDirection: 'row',
+    gap: 8,
     width: '100%',
+    minHeight: 50,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderRadius: 14,
+    marginTop: 8,
+    alignItems: 'center',
     justifyContent: 'center',
   },
   buttonText: {
-    color: 'white',
     fontSize: 16,
-    fontWeight: 'bold',
+    fontWeight: '700',
     textAlign: 'center',
   },
 });

@@ -7,15 +7,30 @@ import * as Clipboard from 'expo-clipboard';
 import validUrl from 'valid-url';
 import { useFocusEffect } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useColorScheme } from 'react-native';
-import { lightTheme, darkTheme } from '../theme';
+import { useTheme } from '../ThemeContext';
+import { HISTORY_KEY_PREFIX } from '../storageKeys';
+import { isWifiPayload, parseWifiQR } from '../utils/wifi';
+
+const getHistoryKeys = async () => {
+    const keys = await AsyncStorage.getAllKeys();
+    return keys.filter((key) => key.startsWith(HISTORY_KEY_PREFIX));
+};
+
+// Returns [key, entry], or null if the stored value is not a valid history entry.
+const parseHistoryItem = ([key, value]) => {
+    try {
+        const entry = JSON.parse(value);
+        if (typeof entry?.data !== 'string' || Number.isNaN(Date.parse(entry.date))) return null;
+        return [key, entry];
+    } catch {
+        return null;
+    }
+};
 
 const History = () => {
-    const colorScheme = useColorScheme();
-    const theme = colorScheme === 'dark' ? darkTheme : lightTheme;
+    const { theme } = useTheme();
 
     const [storedData, setStoredData] = useState([]);
-    const [lastScanned, setLastScanned] = useState(null);
     const [searchText, setSearchText] = useState('');
 
     const filteredData = storedData.filter(([key, data]) =>
@@ -25,29 +40,6 @@ const History = () => {
     const formatDateTime = (dateTimeString) => {
         const options = { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' };
         return new Date(dateTimeString).toLocaleString(undefined, options);
-    };
-
-    const parseWifiQR = (data) => {
-        if (!data) return null;
-
-        // Formato estándar WIFI:T:WPA;S:...
-        if (data.startsWith('WIFI:')) {
-            const ssid = data.match(/S:([^;]*)/)?.[1] || '';
-            const password = data.match(/P:([^;]*)/)?.[1] || '';
-            return { ssid, password };
-        }
-
-        // Formato texto plano Android — si tiene espacios
-        // última palabra = contraseña, resto = nombre de red
-        const trimmed = data.trim();
-        if (trimmed.includes(' ')) {
-            const words = trimmed.split(' ');
-            const password = words[words.length - 1];
-            const ssid = words.slice(0, -1).join(' ');
-            return { ssid, password };
-        }
-
-        return null;
     };
 
     const [copyTexts, setCopyTexts] = useState({}); // Usar un objeto para almacenar el texto de copia para cada elemento
@@ -72,7 +64,7 @@ const History = () => {
     };
 
     const isUrl = (url) => {
-        return validUrl.isUri(url);
+        return !isWifiPayload(url) && validUrl.isUri(url);
     };
     const handleLinkPress = (url) => {
         if (isUrl(url)) {
@@ -84,41 +76,19 @@ const History = () => {
     };
 
 
-    const handleRefresh = async () => {
-        try {
-            const keys = await AsyncStorage.getAllKeys();
-            const items = await AsyncStorage.multiGet(keys);
-
-            const parsedItems = items.map(([key, value]) => [key, JSON.parse(value)]);
-
-            // Ordenar los datos por fecha antes de establecer el estado
-            const sortedItems = parsedItems.sort((a, b) => new Date(b[1].date) - new Date(a[1].date));
-
-            setStoredData(sortedItems);
-
-            const lastItem = sortedItems.length > 0 ? sortedItems[0] : null;
-            setLastScanned(lastItem);
-
-            console.log('List refreshed!');
-        } catch (error) {
-            console.error('Error refreshing list:', error);
-        }
-    };
-
     useFocusEffect(
         React.useCallback(() => {
             const listStoredData = async () => {
                 try {
-                    const keys = await AsyncStorage.getAllKeys();
+                    const keys = await getHistoryKeys();
                     const items = await AsyncStorage.multiGet(keys);
 
                     const parsedItems = items
-                        .map(([key, value]) => [key, JSON.parse(value)])
+                        .map(parseHistoryItem)
+                        .filter(Boolean)
                         .sort((a, b) => new Date(b[1].date) - new Date(a[1].date));
 
                     setStoredData(parsedItems);
-                    const lastItem = parsedItems.length > 0 ? parsedItems[0] : null;
-                    setLastScanned(lastItem);
                 } catch (error) {
                     console.error('Error al listar elementos en AsyncStorage:', error);
                 }
@@ -128,27 +98,32 @@ const History = () => {
         }, [])
     );
 
-    const clearAsyncStorage = async () => {
+    const clearHistory = async () => {
         try {
-            await AsyncStorage.clear();
-            console.log('AsyncStorage has been cleared!');
+            // Only history entries: other keys (e.g. settings) must survive.
+            const keys = await getHistoryKeys();
+            if (keys.length > 0) {
+                await AsyncStorage.multiRemove(keys);
+            }
+            console.log('History has been cleared!');
             setStoredData([]);
-            setLastScanned(null);
         } catch (error) {
-            console.error('Error clearing AsyncStorage:', error);
+            console.error('Error clearing history:', error);
         }
     };
 
     return (
         <View  style={[styles.container, { backgroundColor: theme.background }]}>
-            <View style={[styles.buttonContainer, { backgroundColor: theme.background }]}>
-                <Text style={[styles.title, { color: theme.text }]}>Stored Data</Text>
-                <View style={[styles.searchContainer, { backgroundColor: theme.card, borderColor: theme.border }]}>
-                    <MaterialCommunityIcons name="magnify" size={22} color={theme.subtext} />
+            <View style={styles.buttonContainer}>
+                <Text style={[styles.title, { color: theme.text }]} accessibilityRole="header">Stored Data</Text>
+                <View style={[styles.searchContainer, { backgroundColor: theme.card, borderColor: theme.inputBorder }]}>
+                    <MaterialCommunityIcons name="magnify" size={22} color={theme.accent} />
                     <TextInput
                         style={[styles.searchInput, { color: theme.text }]}
                         placeholder="Search History"
                         placeholderTextColor={theme.subtext}
+                        selectionColor={theme.accent}
+                        accessibilityLabel="Search History"
                         value={searchText}
                         onChangeText={(text) => setSearchText(text)}
                     />
@@ -159,22 +134,31 @@ const History = () => {
                 {filteredData.map(([key, data]) => {
                     const wifi = parseWifiQR(data.data);
                     return (
-                        <View key={key} style={[styles.dataContainer, { backgroundColor: theme.card, borderColor: theme.border }]}>
+                        <View key={key} style={[styles.dataContainer, { backgroundColor: theme.card, borderColor: theme.border, shadowColor: theme.shadow }]}>
                             {wifi ? (
                                 <View style={[styles.wifiContainer, { backgroundColor: theme.wifiCard }]}>
                                     <Text style={[styles.wifiTitle, { color: theme.wifiText }]}>📶 WiFi Network</Text>
                                     <Text style={{ color: theme.text }}>Name: <Text style={styles.bold}>{wifi.ssid}</Text></Text>
-                                    <Text style={{ color: theme.text }}>Password: <Text style={styles.bold}>{wifi.password}</Text></Text>
-                                    <TouchableOpacity
-                                        style={styles.copyButton}
-                                        onPress={() => copyToClipboard(wifi.password)}
-                                    >
-                                        <Text style={styles.copyButtonText}>Copy Password</Text>
-                                    </TouchableOpacity>
+                                    {wifi.type !== '' && (
+                                        <Text style={{ color: theme.text }}>Security: <Text style={styles.bold}>{wifi.type === 'nopass' ? 'Open' : wifi.type}</Text></Text>
+                                    )}
+                                    {wifi.hidden && <Text style={{ color: theme.text }}>Hidden network</Text>}
+                                    {wifi.password !== '' && (
+                                        <>
+                                            <Text style={{ color: theme.text }}>Password: <Text style={styles.bold}>{wifi.password}</Text></Text>
+                                            <TouchableOpacity
+                                                style={[styles.copyButton, { backgroundColor: theme.success, borderColor: theme.success }]}
+                                                onPress={() => copyToClipboard(wifi.password)}
+                                                accessibilityRole="button"
+                                            >
+                                                <Text style={[styles.copyButtonText, { color: theme.onSuccess }]}>Copy Password</Text>
+                                            </TouchableOpacity>
+                                        </>
+                                    )}
                                 </View>
                             ) : isUrl(data.data) ? (
-                                <TouchableOpacity onPress={() => handleLinkPress(data.data)}>
-                                    <Text style={[styles.link, { color: '#4A90D9', textDecorationLine: 'underline' }]}>
+                                <TouchableOpacity style={styles.linkTouchable} onPress={() => handleLinkPress(data.data)} accessibilityRole="link">
+                                    <Text style={[styles.link, { color: theme.link }]}>
                                         {data.data}
                                     </Text>
                                 </TouchableOpacity>
@@ -184,17 +168,18 @@ const History = () => {
                             <Text style={[styles.dateValue, { color: theme.subtext }]}>{formatDateTime(data.date)}</Text>
                             {!wifi && (
                                 <TouchableOpacity
-                                    style={styles.copyButton}
+                                    style={[styles.copyButton, { backgroundColor: theme.primarySoft, borderColor: theme.accent }]}
                                     onPress={() => copyToClipboard(data.data)}
+                                    accessibilityRole="button"
                                 >
-                                    <Text style={styles.copyButtonText}>Copy</Text>
+                                    <Text style={[styles.copyButtonText, { color: theme.onPrimarySoft }]}>Copy</Text>
                                 </TouchableOpacity>
                             )}
                         </View>
                     );
                 })}
             </ScrollView>
-            <ClearStorageButton clearAsyncStorage={clearAsyncStorage} />
+            <ClearStorageButton clearAsyncStorage={clearHistory} />
         </View>
     );
 };
@@ -202,82 +187,75 @@ const History = () => {
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: '#ECECEC',
-        padding: 10,
-    },
-    components: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        marginBottom: 10,
+        paddingHorizontal: 16,
+        paddingBottom: 12,
     },
     title: {
-        fontSize: 25,
-        fontWeight: 'bold',
-        marginBottom: 20,
-        textAlign: 'center',
+        fontSize: 28,
+        fontWeight: '800',
+        marginBottom: 16,
         marginTop: 20,
+        textAlign: 'center',
     },
     dataContainer: {
-        marginBottom: 10,
-        padding: 10,
+        marginBottom: 12,
+        padding: 14,
         borderWidth: 1,
-        borderRadius: 5,
-        borderColor: 'black',
-        backgroundColor: '#FFF',
+        borderRadius: 16,
+        elevation: 2,
+        shadowOffset: { width: 0, height: 3 },
+        shadowOpacity: 0.08,
+        shadowRadius: 8,
     },
     buttonContainer: {
-        marginTop: 20,
-        backgroundColor: '#ECECEC',
-        paddingTop: 10,
-        borderRadius: 5,
-    },
-    input: {
-        marginBottom: 10,
-        padding: 10,
-        borderWidth: 1,
-        borderRadius: 5,
-        borderColor: 'black',
-        backgroundColor: '#FFF',
+        paddingTop: 30,
     },
     scrollViewContent: {
         flexGrow: 1,
+        paddingBottom: 4,
     },
     dateValue: {
         fontSize: 13,
-        color: 'gray',
-        paddingBottom: 5,
+        marginTop: 6,
+        marginBottom: 4,
     },
     dataValue: {
-        fontSize: 17,
+        fontSize: 16,
+        lineHeight: 22,
+    },
+    linkTouchable: {
+        minHeight: 44,
+        justifyContent: 'center',
     },
     link: {
-        fontSize: 17,
+        fontSize: 16,
+        lineHeight: 22,
         width: '100%',
+        textDecorationLine: 'underline',
     },
     copyButton: {
-        marginTop: 5,
-        padding: 8,
-        backgroundColor: 'green',  // Puedes cambiar el color según tus preferencias
-        borderRadius: 5,
+        marginTop: 8,
+        minHeight: 44,
+        paddingVertical: 10,
+        paddingHorizontal: 16,
+        borderWidth: 1,
+        borderRadius: 12,
         alignItems: 'center',
         justifyContent: 'center',
     },
     copyButtonText: {
-        color: 'white',
-        fontWeight: 'bold',
+        fontSize: 15,
+        fontWeight: '700',
     },
-
     wifiContainer: {
-        backgroundColor: '#E8F5E9',
-        padding: 8,
-        borderRadius: 5,
-        marginBottom: 5,
+        padding: 12,
+        borderRadius: 12,
+        gap: 4,
     },
     wifiTitle: {
-        fontWeight: 'bold',
+        fontWeight: '700',
         fontSize: 15,
         marginBottom: 4,
-        color: '#2E7D32',
     },
     bold: {
         fontWeight: 'bold',
@@ -285,17 +263,17 @@ const styles = StyleSheet.create({
     searchContainer: {
         flexDirection: 'row',
         alignItems: 'center',
-        marginBottom: 10,
-        padding: 10,
+        minHeight: 50,
+        marginBottom: 14,
+        paddingHorizontal: 14,
         borderWidth: 1,
-        borderRadius: 5,
-        borderColor: 'black',
-        backgroundColor: '#FFF',
+        borderRadius: 14,
         gap: 8,
     },
     searchInput: {
         flex: 1,
         fontSize: 16,
+        paddingVertical: 10,
     },
 });
 
