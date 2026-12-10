@@ -19,7 +19,7 @@
     },
     "android": {
       "package": "qr.reader.app",
-      "versionCode": 4,
+      "versionCode": 5,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#ffffff"
@@ -42,7 +42,7 @@
         {
           "photosPermission": false,
           "savePhotosPermission": "Allow $(PRODUCT_NAME) to save QR codes to your photos.",
-          "granularPermissions": ["photo"]
+          "granularPermissions": []
         }
       ]
     ]
