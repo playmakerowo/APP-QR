@@ -1,0 +1,46 @@
+# Files excluded from the EAS Build/Submit tarball.
+# EAS uses this file INSTEAD of .gitignore when it exists, so it repeats the
+# .gitignore rules plus the extra exclusions at the bottom.
+
+# dependencies
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+
+# Native
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# Metro
+.metro-health-check*
+
+# debug
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# macOS
+.DS_Store
+*.pem
+
+# local env files
+.env*.local
+
+# typescript
+*.tsbuildinfo
+
+# agent tooling / docs that never reach the app bundle
+# (.claude/skills holds Windows symlinks, which abort the tarball upload)
+.claude/
+.opencode/
+.agents/
+skills-lock.json
+AGENTS.md
+PLAN_MEJORAS.md
