@@ -7,20 +7,21 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Boton from '../components/boton';
 import { useTheme } from '../ThemeContext';
+import { useLanguage } from '../LanguageContext';
+import { LANGUAGES, LANGUAGE_LABELS } from '../i18n';
 
 const PORTFOLIO_URL = 'https://playmakerowo.github.io/portfolio-angular/';
 
+// `id` doubles as the translation namespace: settings.<id>.*
 const PERMISSIONS = [
     {
         id: 'camera',
-        label: 'Camera',
         icon: 'camera-outline',
         get: () => Camera.getCameraPermissionsAsync(),
         request: () => Camera.requestCameraPermissionsAsync(),
     },
     {
         id: 'gallery',
-        label: 'Gallery',
         icon: 'image-outline',
         get: () => ImagePicker.getMediaLibraryPermissionsAsync(),
         request: () => ImagePicker.requestMediaLibraryPermissionsAsync(),
@@ -28,48 +29,51 @@ const PERMISSIONS = [
 ];
 
 const THEME_OPTIONS = [
-    { value: 'system', label: 'System' },
-    { value: 'light', label: 'Claro' },
-    { value: 'dark', label: 'Oscuro' },
+    { value: 'system', labelKey: 'settings.themeSystem' },
+    { value: 'light', labelKey: 'settings.themeLight' },
+    { value: 'dark', labelKey: 'settings.themeDark' },
 ];
 
-const describePermission = (permission, theme) => {
+const describePermission = (permission, theme, t) => {
     if (!permission) {
-        return { text: 'Unknown', background: theme.primarySoft, color: theme.onPrimarySoft };
+        return { text: t('settings.status.unknown'), background: theme.primarySoft, color: theme.onPrimarySoft };
     }
     if (permission.granted) {
-        const text = permission.accessPrivileges === 'limited' ? 'Limited' : 'Granted';
+        const text = permission.accessPrivileges === 'limited'
+            ? t('settings.status.limited')
+            : t('settings.status.granted');
         return { text, background: theme.success, color: theme.onSuccess };
     }
     if (permission.canAskAgain === false) {
-        return { text: 'Blocked', background: theme.danger, color: theme.onDanger };
+        return { text: t('settings.status.blocked'), background: theme.danger, color: theme.onDanger };
     }
-    return { text: 'Not granted', background: theme.primarySoft, color: theme.onPrimarySoft };
-};
-
-const openSystemSettings = async () => {
-    try {
-        await Linking.openSettings();
-    } catch (error) {
-        console.error('Error opening system settings:', error);
-        Alert.alert('Unable to open settings', 'Open your device settings manually.');
-    }
-};
-
-const openPortfolio = async () => {
-    // No canOpenURL gate: Android 11+ package visibility can report false even with a browser installed.
-    try {
-        await Linking.openURL(PORTFOLIO_URL);
-    } catch (error) {
-        console.error('Error opening portfolio:', error);
-        Alert.alert('Unable to open link', PORTFOLIO_URL);
-    }
+    return { text: t('settings.status.notGranted'), background: theme.primarySoft, color: theme.onPrimarySoft };
 };
 
 export default function Settings() {
     const { theme, preference, setPreference } = useTheme();
+    const { t, language, setLanguage } = useLanguage();
     const insets = useSafeAreaInsets();
     const [permissions, setPermissions] = useState({});
+
+    const openSystemSettings = useCallback(async () => {
+        try {
+            await Linking.openSettings();
+        } catch (error) {
+            console.error('Error opening system settings:', error);
+            Alert.alert(t('settings.alerts.settingsTitle'), t('settings.alerts.settingsBody'));
+        }
+    }, [t]);
+
+    const openPortfolio = useCallback(async () => {
+        // No canOpenURL gate: Android 11+ package visibility can report false even with a browser installed.
+        try {
+            await Linking.openURL(PORTFOLIO_URL);
+        } catch (error) {
+            console.error('Error opening portfolio:', error);
+            Alert.alert(t('settings.alerts.linkTitle'), PORTFOLIO_URL);
+        }
+    }, [t]);
 
     // Only reads the current status; it never prompts the user.
     const refreshPermissions = useCallback(async () => {
@@ -97,23 +101,23 @@ export default function Settings() {
         return () => subscription.remove();
     }, [refreshPermissions]);
 
-    const requestPermission = async ({ id, label, request }) => {
+    const requestPermission = async ({ id, request }) => {
         try {
             const result = await request();
             setPermissions((previous) => ({ ...previous, [id]: result }));
             if (!result.granted && result.canAskAgain === false) {
                 Alert.alert(
-                    `${label} access is blocked`,
-                    'Enable it from the system settings.',
+                    t(`settings.${id}.blocked`),
+                    t('settings.blockedHint'),
                     [
-                        { text: 'Cancel', style: 'cancel' },
-                        { text: 'Open settings', onPress: openSystemSettings },
+                        { text: t('settings.alerts.cancel'), style: 'cancel' },
+                        { text: t('settings.alerts.openSettings'), onPress: openSystemSettings },
                     ]
                 );
             }
         } catch (error) {
             console.error(`Error requesting ${id} permission:`, error);
-            Alert.alert('Permission error', `Could not request ${label.toLowerCase()} access.`);
+            Alert.alert(t('settings.alerts.permissionErrorTitle'), t(`settings.${id}.failed`));
         }
     };
 
@@ -124,45 +128,68 @@ export default function Settings() {
             style={{ backgroundColor: theme.background }}
             contentContainerStyle={[styles.content, { paddingTop: insets.top + 20 }]}
         >
-            <Text style={[styles.title, { color: theme.text }]} accessibilityRole="header">Settings</Text>
+            <Text style={[styles.title, { color: theme.text }]} accessibilityRole="header">{t('settings.title')}</Text>
 
             <View style={cardStyle}>
-                <Text style={[styles.cardTitle, { color: theme.text }]} accessibilityRole="header">Permissions</Text>
+                <Text style={[styles.cardTitle, { color: theme.text }]} accessibilityRole="header">{t('settings.permissions')}</Text>
                 {PERMISSIONS.map((item) => {
                     const permission = permissions[item.id];
-                    const status = describePermission(permission, theme);
+                    const status = describePermission(permission, theme, t);
                     const canRequest = !permission?.granted && permission?.canAskAgain !== false;
                     return (
                         <View key={item.id} style={[styles.permission, { backgroundColor: theme.surfaceAlt }]}>
                             <View style={styles.permissionHeader}>
                                 <MaterialCommunityIcons name={item.icon} size={22} color={theme.accent} />
-                                <Text style={[styles.permissionLabel, { color: theme.text }]}>{item.label}</Text>
+                                <Text style={[styles.permissionLabel, { color: theme.text }]}>{t(`settings.${item.id}.label`)}</Text>
                                 <View style={[styles.badge, { backgroundColor: status.background }]}>
                                     <Text style={[styles.badgeText, { color: status.color }]}>{status.text}</Text>
                                 </View>
                             </View>
                             {permission?.canAskAgain === false && !permission.granted && (
                                 <Text style={[styles.hint, { color: theme.subtext }]}>
-                                    Access was permanently denied. Enable it from the system settings.
+                                    {t('settings.blockedHint')}
                                 </Text>
                             )}
                             {canRequest && (
                                 <View style={styles.action}>
-                                    <Boton text={`Request ${item.label.toLowerCase()} access`} onPress={() => requestPermission(item)} />
+                                    <Boton text={t(`settings.${item.id}.request`)} onPress={() => requestPermission(item)} />
                                 </View>
                             )}
                         </View>
                     );
                 })}
                 <View style={styles.action}>
-                    <Boton text="Open system settings" variant="secondary" onPress={openSystemSettings} />
+                    <Boton text={t('settings.openSystemSettings')} variant="secondary" onPress={openSystemSettings} />
                 </View>
             </View>
 
             <View style={cardStyle}>
-                <Text style={[styles.cardTitle, { color: theme.text }]} accessibilityRole="header">Theme</Text>
+                <Text style={[styles.cardTitle, { color: theme.text }]} accessibilityRole="header">{t('settings.language')}</Text>
                 <View style={[styles.segmented, { backgroundColor: theme.surfaceAlt }]} accessibilityRole="radiogroup">
-                    {THEME_OPTIONS.map(({ value, label }) => {
+                    {LANGUAGES.map((value) => {
+                        const isSelected = language === value;
+                        return (
+                            <TouchableOpacity
+                                key={value}
+                                style={[styles.segment, isSelected && { backgroundColor: theme.primary }]}
+                                onPress={() => setLanguage(value)}
+                                activeOpacity={0.8}
+                                accessibilityRole="radio"
+                                accessibilityState={{ checked: isSelected }}
+                            >
+                                <Text style={[styles.segmentText, { color: isSelected ? theme.onPrimary : theme.text }]}>
+                                    {LANGUAGE_LABELS[value]}
+                                </Text>
+                            </TouchableOpacity>
+                        );
+                    })}
+                </View>
+            </View>
+
+            <View style={cardStyle}>
+                <Text style={[styles.cardTitle, { color: theme.text }]} accessibilityRole="header">{t('settings.theme')}</Text>
+                <View style={[styles.segmented, { backgroundColor: theme.surfaceAlt }]} accessibilityRole="radiogroup">
+                    {THEME_OPTIONS.map(({ value, labelKey }) => {
                         const isSelected = preference === value;
                         return (
                             <TouchableOpacity
@@ -173,7 +200,7 @@ export default function Settings() {
                                 accessibilityRole="radio"
                                 accessibilityState={{ checked: isSelected }}
                             >
-                                <Text style={[styles.segmentText, { color: isSelected ? theme.onPrimary : theme.text }]}>{label}</Text>
+                                <Text style={[styles.segmentText, { color: isSelected ? theme.onPrimary : theme.text }]}>{t(labelKey)}</Text>
                             </TouchableOpacity>
                         );
                     })}
@@ -185,7 +212,7 @@ export default function Settings() {
                 onPress={openPortfolio}
                 accessibilityRole="link"
             >
-                <Text style={[styles.footerLinkText, { color: theme.link }]}>Portafolio del desarrollador</Text>
+                <Text style={[styles.footerLinkText, { color: theme.link }]}>{t('settings.developerPortfolio')}</Text>
                 <MaterialCommunityIcons name="open-in-new" size={18} color={theme.link} />
             </TouchableOpacity>
         </ScrollView>

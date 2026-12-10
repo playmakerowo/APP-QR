@@ -1,23 +1,24 @@
 import React from 'react';
 import { TouchableOpacity, Text, StyleSheet, Alert } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTheme } from '../ThemeContext';
+import { useLanguage } from '../LanguageContext';
 
 const ClearStorageButton = ({ clearAsyncStorage }) => {
   const { theme } = useTheme();
+  const { t } = useLanguage();
 
   const handleClearStorage = () => {
     Alert.alert(
-        'Confirmation',
-        'Are you sure you want to clear storage?',
+        t('clearHistory.title'),
+        t('clearHistory.message'),
         [
             {
-                text: 'Cancel',
+                text: t('common.cancel'),
                 style: 'cancel',
             },
             {
-                text: 'OK',
+                text: t('clearHistory.confirm'),
                 onPress: clearAsyncStorage,
             },
         ],
@@ -34,7 +35,7 @@ const ClearStorageButton = ({ clearAsyncStorage }) => {
       accessibilityRole="button"
     >
       <MaterialCommunityIcons name="trash-can-outline" size={20} color={theme.onDanger} />
-      <Text style={[styles.buttonText, { color: theme.onDanger }]}>Clear history</Text>
+      <Text style={[styles.buttonText, { color: theme.onDanger }]}>{t('clearHistory.button')}</Text>
     </TouchableOpacity>
   );
 };

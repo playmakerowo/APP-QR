@@ -1,19 +1,25 @@
 import React, { useState, useEffect } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View, Linking } from 'react-native';
+import { Alert, Platform, StyleSheet, Text, ToastAndroid, TouchableOpacity, View, Linking } from 'react-native';
 import { CameraView, Camera } from 'expo-camera';
 import Boton from '../components/boton';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as ImagePicker from "expo-image-picker";
-import validUrl from 'valid-url';
+import * as ImagePicker from 'expo-image-picker';
 import { useTheme } from '../ThemeContext';
+import { useLanguage } from '../LanguageContext';
 import * as Clipboard from 'expo-clipboard';
 import { HISTORY_KEY_PREFIX } from '../storageKeys';
-import { isWifiPayload } from '../utils/wifi';
-import { ToastAndroid, Platform } from 'react-native';
+import { toOpenableUrl } from '../utils/links';
+import { confirmOpenUrl } from '../utils/openLink';
 
+const PICKER_OPTIONS = {
+    mediaTypes: ['images'],
+    allowsEditing: false,
+    quality: 1,
+};
 
 export default function App() {
     const { theme } = useTheme();
+    const { t } = useLanguage();
 
     const [hasPermission, setHasPermission] = useState(null);
     const [scanned, setScanned] = useState(true);
@@ -24,7 +30,7 @@ export default function App() {
         if (data) {
             await Clipboard.setStringAsync(data);
             if (Platform.OS === 'android') {
-                ToastAndroid.show('Copied!', ToastAndroid.SHORT);
+                ToastAndroid.show(t('common.copied'), ToastAndroid.SHORT);
             }
         }
     };
@@ -49,46 +55,73 @@ export default function App() {
         }
     };
 
-    const isUrl = (url) => !isWifiPayload(url) && validUrl.isUri(url);
-
     const handleLinkPress = (url) => {
-        if (isUrl(url)) Linking.openURL(url);
+        confirmOpenUrl(url, t);
+    };
+
+    const scannedUrl = toOpenableUrl(scannedData.data);
+
+    const showGalleryPermissionAlert = () => {
+        Alert.alert(
+            t('scan.galleryPermissionTitle'),
+            t('scan.galleryPermissionBody'),
+            [
+                { text: t('common.cancel'), style: 'cancel' },
+                {
+                    text: t('settings.alerts.openSettings'),
+                    onPress: () => Linking.openSettings().catch(() => {}),
+                },
+            ]
+        );
+    };
+
+    // The system picker handles access per selection on modern Android/iOS, so it is opened
+    // first and the media library permission is only requested if that fails.
+    const launchGallery = async () => {
+        try {
+            return await ImagePicker.launchImageLibraryAsync(PICKER_OPTIONS);
+        } catch (error) {
+            console.warn('Image library unavailable, requesting media library permission:', error);
+        }
+
+        try {
+            const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+            if (!permission.granted) {
+                showGalleryPermissionAlert();
+                return null;
+            }
+            return await ImagePicker.launchImageLibraryAsync(PICKER_OPTIONS);
+        } catch (error) {
+            console.error('Error opening the image library:', error);
+            Alert.alert(t('scan.galleryLaunchFailed'));
+            return null;
+        }
+    };
+
+    const scanImage = async (uri) => {
+        try {
+            const scannedResults = await Camera.scanFromURLAsync(uri);
+            if (!scannedResults?.[0]?.data) throw new Error('No barcode found in the selected image');
+
+            const dataNeeded = scannedResults[0].data;
+            setScanned(true);
+            setFirstTime(false);
+            setScannedData({ type: scannedResults[0].type, data: dataNeeded });
+
+            const key = `${HISTORY_KEY_PREFIX}${dataNeeded}`;
+            const currentDate = new Date();
+            await AsyncStorage.setItem(key, JSON.stringify({ data: dataNeeded, date: currentDate }));
+        } catch (error) {
+            console.warn('Error scanning the selected image:', error);
+            setScannedData({ type: null, data: t('scan.noCodeFound') });
+            setTimeout(() => setScannedData({ type: null, data: null }), 4000);
+        }
     };
 
     const pickImage = async () => {
-        const permissionResult =
-            await ImagePicker.requestMediaLibraryPermissionsAsync();
-
-        if (!permissionResult.granted) {
-            alert("Permission to access gallery is required!");
-            return;
-        }
-
-        let result = await ImagePicker.launchImageLibraryAsync({
-            mediaTypes: ImagePicker.MediaTypeOptions.Images,
-            allowsEditing: false,
-            quality: 1,
-        });
-
-        if (result && result.assets?.[0]?.uri) {
-            try {
-                const scannedResults = await Camera.scanFromURLAsync(
-                    result.assets[0].uri
-                );
-
-                const dataNeeded = scannedResults[0].data;
-                setScanned(true);
-                setFirstTime(false);
-                setScannedData({ type: scannedResults[0].type, data: dataNeeded });
-
-                const key = `${HISTORY_KEY_PREFIX}${dataNeeded}`;
-                const currentDate = new Date();
-                await AsyncStorage.setItem(key, JSON.stringify({ data: dataNeeded, date: currentDate }));
-
-            } catch (error) {
-                setScannedData({ type: null, data: "No QR Code Found" });
-                setTimeout(() => setScannedData({ type: null, data: null }), 4000);
-            }
+        const result = await launchGallery();
+        if (result?.assets?.[0]?.uri) {
+            await scanImage(result.assets[0].uri);
         }
     };
 
@@ -106,19 +139,19 @@ export default function App() {
         } else {
             return (
                 <>
-                    <Text style={[styles.title, { color: theme.text }]} accessibilityRole="header">Welcome to the Scanner App!</Text>
-                    <Text style={[styles.paragraph, styles.intro, { color: theme.subtext }]}>Scan a QR code to start.</Text>
+                    <Text style={[styles.title, { color: theme.text }]} accessibilityRole="header">{t('scan.welcomeTitle')}</Text>
+                    <Text style={[styles.paragraph, styles.intro, { color: theme.subtext }]}>{t('scan.welcomeBody')}</Text>
                     <View style={[styles.scanTextContainer, { backgroundColor: theme.card, borderColor: theme.border, shadowColor: theme.shadow }]}>
                         <Text style={[styles.cardTitle, { color: theme.text }]}>
-                            {firstTime ? 'Welcome!' : 'Code has been scanned!'}
+                            {firstTime ? t('scan.firstTimeTitle') : t('scan.scannedTitle')}
                         </Text>
                         <Text style={[styles.paragraph, { color: theme.subtext }]}>
-                            {firstTime ? 'Press one button below to start scanning' : 'Data scanned: '}
+                            {firstTime ? t('scan.firstTimeBody') : t('scan.scannedBody')}
                         </Text>
-                        {isUrl(scannedData.data) ? (
+                        {scannedUrl ? (
                             <TouchableOpacity
                                 style={[styles.dataBox, { backgroundColor: theme.surfaceAlt }]}
-                                onPress={() => handleLinkPress(scannedData.data)}
+                                onPress={() => handleLinkPress(scannedUrl)}
                                 accessibilityRole="link"
                             >
                                 <Text style={[styles.link, { color: theme.link }]}>
@@ -131,7 +164,7 @@ export default function App() {
                                 onPress={() => copyToClipboard(scannedData.data)}
                                 accessible={Boolean(scannedData.data)}
                                 accessibilityRole="button"
-                                accessibilityHint="Copies the scanned text"
+                                accessibilityHint={t('scan.copyHint')}
                             >
                                 <Text style={[styles.dataText, { color: theme.text }]}>{scannedData.data}</Text>
                             </TouchableOpacity>
@@ -147,9 +180,9 @@ export default function App() {
     if (hasPermission === false) {
         return (
             <View style={[styles.container, { backgroundColor: theme.background }]}>
-                <Text style={[styles.text, { color: theme.text }]}>Camera permission not granted</Text>
+                <Text style={[styles.text, { color: theme.text }]}>{t('scan.cameraDenied')}</Text>
                 <Boton
-                    text="Grant Camera Permission"
+                    text={t('scan.grantCamera')}
                     onPress={async () => {
                         const { status } = await Camera.requestCameraPermissionsAsync();
                         setHasPermission(status === 'granted');
@@ -162,9 +195,9 @@ export default function App() {
     return (
         <View style={[styles.container, { backgroundColor: theme.background }]}>
             {renderCamera()}
-            {scanned && <Boton onPress={() => setScanned(false)} disabled={scanned} text='Open camera for a new scan' />}
-            {!scanned && <Boton onPress={() => setScanned(true)} disabled={scanned} text='Close cam' variant='secondary' />}
-            {scanned && <Boton onPress={pickImage} text='Select a code from gallery' variant='secondary' />}
+            {scanned && <Boton onPress={() => setScanned(false)} disabled={scanned} text={t('scan.openCamera')} />}
+            {!scanned && <Boton onPress={() => setScanned(true)} disabled={scanned} text={t('scan.closeCamera')} variant='secondary' />}
+            {scanned && <Boton onPress={pickImage} text={t('scan.pickFromGallery')} variant='secondary' />}
         </View>
     );
 }

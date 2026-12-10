@@ -1,15 +1,17 @@
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text, View, TouchableOpacity, ScrollView, TextInput, Linking, Platform, ToastAndroid } from 'react-native';
+import { StyleSheet, Text, View, TouchableOpacity, ScrollView, TextInput, Platform, ToastAndroid } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import ClearStorageButton from '../components/clearStorage';
 import RefreshButton from '../components/refreshButton';
 import * as Clipboard from 'expo-clipboard';
-import validUrl from 'valid-url';
 import { useFocusEffect } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTheme } from '../ThemeContext';
+import { useLanguage } from '../LanguageContext';
 import { HISTORY_KEY_PREFIX } from '../storageKeys';
-import { isWifiPayload, parseWifiQR } from '../utils/wifi';
+import { parseWifiQR } from '../utils/wifi';
+import { toOpenableUrl } from '../utils/links';
+import { confirmOpenUrl } from '../utils/openLink';
 
 const getHistoryKeys = async () => {
     const keys = await AsyncStorage.getAllKeys();
@@ -29,6 +31,7 @@ const parseHistoryItem = ([key, value]) => {
 
 const History = () => {
     const { theme } = useTheme();
+    const { t, language } = useLanguage();
 
     const [storedData, setStoredData] = useState([]);
     const [searchText, setSearchText] = useState('');
@@ -39,7 +42,7 @@ const History = () => {
 
     const formatDateTime = (dateTimeString) => {
         const options = { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' };
-        return new Date(dateTimeString).toLocaleString(undefined, options);
+        return new Date(dateTimeString).toLocaleString(language, options);
     };
 
     const [copyTexts, setCopyTexts] = useState({}); // Usar un objeto para almacenar el texto de copia para cada elemento
@@ -57,22 +60,14 @@ const History = () => {
         if (data) {
             await Clipboard.setStringAsync(data);
             if (Platform.OS === 'android') {
-                ToastAndroid.show('Copied!', ToastAndroid.SHORT);
+                ToastAndroid.show(t('common.copied'), ToastAndroid.SHORT);
             }
             setCopied(true);
         }
     };
 
-    const isUrl = (url) => {
-        return !isWifiPayload(url) && validUrl.isUri(url);
-    };
     const handleLinkPress = (url) => {
-        if (isUrl(url)) {
-            Linking.openURL(url);
-        } else {
-            console.log('Not a valid URL:', url);
-            // Puedes manejarlo de otra manera, como mostrar un mensaje al usuario.
-        }
+        confirmOpenUrl(url, t);
     };
 
 
@@ -115,15 +110,15 @@ const History = () => {
     return (
         <View  style={[styles.container, { backgroundColor: theme.background }]}>
             <View style={styles.buttonContainer}>
-                <Text style={[styles.title, { color: theme.text }]} accessibilityRole="header">Stored Data</Text>
+                <Text style={[styles.title, { color: theme.text }]} accessibilityRole="header">{t('history.title')}</Text>
                 <View style={[styles.searchContainer, { backgroundColor: theme.card, borderColor: theme.inputBorder }]}>
                     <MaterialCommunityIcons name="magnify" size={22} color={theme.accent} />
                     <TextInput
                         style={[styles.searchInput, { color: theme.text }]}
-                        placeholder="Search History"
+                        placeholder={t('history.searchPlaceholder')}
                         placeholderTextColor={theme.subtext}
                         selectionColor={theme.accent}
-                        accessibilityLabel="Search History"
+                        accessibilityLabel={t('history.searchPlaceholder')}
                         value={searchText}
                         onChangeText={(text) => setSearchText(text)}
                     />
@@ -133,31 +128,34 @@ const History = () => {
             <ScrollView contentContainerStyle={styles.scrollViewContent}>
                 {filteredData.map(([key, data]) => {
                     const wifi = parseWifiQR(data.data);
+                    const link = toOpenableUrl(data.data);
                     return (
                         <View key={key} style={[styles.dataContainer, { backgroundColor: theme.card, borderColor: theme.border, shadowColor: theme.shadow }]}>
                             {wifi ? (
                                 <View style={[styles.wifiContainer, { backgroundColor: theme.wifiCard }]}>
-                                    <Text style={[styles.wifiTitle, { color: theme.wifiText }]}>📶 WiFi Network</Text>
-                                    <Text style={{ color: theme.text }}>Name: <Text style={styles.bold}>{wifi.ssid}</Text></Text>
-                                    {wifi.type !== '' && (
-                                        <Text style={{ color: theme.text }}>Security: <Text style={styles.bold}>{wifi.type === 'nopass' ? 'Open' : wifi.type}</Text></Text>
+                                    <Text style={[styles.wifiTitle, { color: theme.wifiText }]}>{t('history.wifiTitle')}</Text>
+                                    {wifi.ssid !== '' && (
+                                        <Text style={{ color: theme.text }}>{t('history.wifiName')}<Text style={styles.bold}>{wifi.ssid}</Text></Text>
                                     )}
-                                    {wifi.hidden && <Text style={{ color: theme.text }}>Hidden network</Text>}
+                                    {wifi.type !== '' && (
+                                        <Text style={{ color: theme.text }}>{t('history.wifiSecurity')}<Text style={styles.bold}>{wifi.type === 'nopass' ? t('history.wifiOpen') : wifi.type}</Text></Text>
+                                    )}
+                                    {wifi.hidden && <Text style={{ color: theme.text }}>{t('history.wifiHidden')}</Text>}
                                     {wifi.password !== '' && (
                                         <>
-                                            <Text style={{ color: theme.text }}>Password: <Text style={styles.bold}>{wifi.password}</Text></Text>
+                                            <Text style={{ color: theme.text }}>{t('history.wifiPassword')}<Text style={styles.bold}>{wifi.password}</Text></Text>
                                             <TouchableOpacity
                                                 style={[styles.copyButton, { backgroundColor: theme.success, borderColor: theme.success }]}
                                                 onPress={() => copyToClipboard(wifi.password)}
                                                 accessibilityRole="button"
                                             >
-                                                <Text style={[styles.copyButtonText, { color: theme.onSuccess }]}>Copy Password</Text>
+                                                <Text style={[styles.copyButtonText, { color: theme.onSuccess }]}>{t('history.copyPassword')}</Text>
                                             </TouchableOpacity>
                                         </>
                                     )}
                                 </View>
-                            ) : isUrl(data.data) ? (
-                                <TouchableOpacity style={styles.linkTouchable} onPress={() => handleLinkPress(data.data)} accessibilityRole="link">
+                            ) : link ? (
+                                <TouchableOpacity style={styles.linkTouchable} onPress={() => handleLinkPress(link)} accessibilityRole="link">
                                     <Text style={[styles.link, { color: theme.link }]}>
                                         {data.data}
                                     </Text>
@@ -166,13 +164,13 @@ const History = () => {
                                 <Text style={[styles.dataValue, { color: theme.text }]}>{data.data}</Text>
                             )}
                             <Text style={[styles.dateValue, { color: theme.subtext }]}>{formatDateTime(data.date)}</Text>
-                            {!wifi && (
+                            {(!wifi || !wifi.password) && (
                                 <TouchableOpacity
                                     style={[styles.copyButton, { backgroundColor: theme.primarySoft, borderColor: theme.accent }]}
                                     onPress={() => copyToClipboard(data.data)}
                                     accessibilityRole="button"
                                 >
-                                    <Text style={[styles.copyButtonText, { color: theme.onPrimarySoft }]}>Copy</Text>
+                                    <Text style={[styles.copyButtonText, { color: theme.onPrimarySoft }]}>{t('common.copy')}</Text>
                                 </TouchableOpacity>
                             )}
                         </View>

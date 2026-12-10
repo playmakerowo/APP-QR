@@ -3,6 +3,7 @@ import { NavigationContainer, DefaultTheme, DarkTheme } from '@react-navigation/
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { ThemeProvider, useTheme } from './ThemeContext';
+import { LanguageProvider, useLanguage } from './LanguageContext';
 
 import Scan from "./screens/Scan";
 import History from './screens/History';
@@ -13,6 +14,7 @@ const Tab = createBottomTabNavigator();
 
 function AppNavigator() {
   const { theme, isDark } = useTheme();
+  const { t } = useLanguage();
   const baseNavigationTheme = isDark ? DarkTheme : DefaultTheme;
   const navigationTheme = {
     ...baseNavigationTheme,
@@ -47,24 +49,28 @@ function AppNavigator() {
       >
         <Tab.Screen name="SCAN" component={Scan} options={{
           headerShown: false,
+          tabBarLabel: t('tabs.scan'),
           tabBarIcon: ({ color, size }) => (
             <MaterialCommunityIcons name="qrcode-scan" color={color} size={size} />
           ),
         }} />
         <Tab.Screen name="HISTORY" component={History} options={{
           headerShown: false,
+          tabBarLabel: t('tabs.history'),
           tabBarIcon: ({ color, size }) => (
             <MaterialCommunityIcons name="history" color={color} size={size} />
           )
         }} />
         <Tab.Screen name="MAKER" component={Maker} options={{
           headerShown: false,
+          tabBarLabel: t('tabs.maker'),
           tabBarIcon: ({ color, size }) => (
             <MaterialCommunityIcons name="qrcode-edit" color={color} size={size} />
           )
         }} />
         <Tab.Screen name="SETTINGS" component={Settings} options={{
           headerShown: false,
+          tabBarLabel: t('tabs.settings'),
           tabBarIcon: ({ color, size }) => (
             <MaterialCommunityIcons name="cog" color={color} size={size} />
           )
@@ -76,8 +82,10 @@ function AppNavigator() {
 
 export default function App() {
   return (
-    <ThemeProvider>
-      <AppNavigator />
-    </ThemeProvider>
+    <LanguageProvider>
+      <ThemeProvider>
+        <AppNavigator />
+      </ThemeProvider>
+    </LanguageProvider>
   );
 }
